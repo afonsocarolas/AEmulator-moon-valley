@@ -101,4 +101,6 @@
     <string name="padedit_opacity">Opacity</string>
     <string name="padedit_reset">Reset</string>
     <string name="padedit_done">Done</string>
+    <!-- Added 2026-11-28: the machine's picture turned a quarter at a time -->
+    <string name="turn_picture">Turn picture</string>
 </resources>

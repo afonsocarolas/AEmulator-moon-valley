@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.RotateLeft
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.InstallMobile
@@ -326,6 +327,7 @@ open class VmActivity : ComponentActivity() {
         // Phones retain the fixed natural window. Guest Android owns its display orientation.
         tablet = app.aemu.core.HostDisplayPolicy.rotateWindow(resources.configuration.smallestScreenWidthDp)
         // the translucent window of a split takes the orientation of the window beneath it (and must not ask for one: API 26/27 throw)
+        naturalLandscape = natural.first > natural.second
         if (!overlayVariant) requestedOrientation = if (tablet) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             else if (natural.first > natural.second)
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -392,9 +394,9 @@ open class VmActivity : ComponentActivity() {
         box = FrameLayout(this)
         surfaceView = SurfaceView(this)
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
-            override fun surfaceCreated(h: SurfaceHolder) { VmHost.panelSurface = h.surface; if (!VmHost.vrOn) vm.surface = h.surface }
-            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) { VmHost.panelSurface = h.surface; if (!VmHost.vrOn) vm.surface = h.surface }
-            override fun surfaceDestroyed(h: SurfaceHolder) { VmHost.panelSurface = null; if (!VmHost.vrOn) vm.surface = null }
+            override fun surfaceCreated(h: SurfaceHolder) { if (!textureActive) { VmHost.panelSurface = h.surface; if (!VmHost.vrOn) vm.surface = h.surface } }
+            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) { if (!textureActive) { VmHost.panelSurface = h.surface; if (!VmHost.vrOn) vm.surface = h.surface } }
+            override fun surfaceDestroyed(h: SurfaceHolder) { if (!textureActive) { VmHost.panelSurface = null; if (!VmHost.vrOn) vm.surface = null } }
         })
         // the guest's restart needs a fresh native window for the in-app GPU bridge (see GuestVm.reseatGlSurface)
         vm.resurface = {
@@ -402,6 +404,11 @@ open class VmActivity : ComponentActivity() {
                 if (surfaceView.visibility == View.VISIBLE) {
                     surfaceView.visibility = View.GONE
                     surfaceView.post { surfaceView.visibility = View.VISIBLE }
+                }
+                // the turnable view: a fresh Surface over the same texture
+                if (textureActive) textureView.surfaceTexture?.let { st ->
+                    useSurface(null); textureSurface?.release()
+                    textureSurface = android.view.Surface(st).also { useSurface(it) }
                 }
             }
         }
@@ -430,11 +437,35 @@ open class VmActivity : ComponentActivity() {
         val direct = vm.engine == Engine.N64 && vm.kernel.gpuBridge64 && s.gpu && !vm.recoveryMode
         if (direct) { surfaceView.holder.setFixedSize(gw, gh); guest.direct = { app.aemu.core.GlHost.presented() } }
         surfaceView.visibility = if (useBridge || direct) View.VISIBLE else View.GONE
+        gpuScreen = useBridge || direct
+        textureView = android.view.TextureView(this).apply {
+            visibility = View.GONE
+            surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                    if (direct) st.setDefaultBufferSize(gw, gh)
+                    textureSurface?.release()
+                    textureSurface = android.view.Surface(st).also { if (textureActive) useSurface(it) }
+                }
+                override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                    if (direct) st.setDefaultBufferSize(gw, gh)
+                    textureSurface?.let { if (textureActive) useSurface(it) }
+                }
+                override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                    if (textureActive) useSurface(null)
+                    textureSurface?.release(); textureSurface = null
+                    return true
+                }
+                override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+            }
+        }
         guest.passthrough = useBridge
         bridgeScreen = useBridge
         VmHost.screen = VmHost.ScreenSource(gw, gh, { px -> grabFrame(px) }, { guest.passthrough })
         box.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
+        box.addView(textureView, FrameLayout.LayoutParams(-1, -1))
         box.addView(guest, FrameLayout.LayoutParams(-1, -1))
+        applySurfaceKind()
+        applyOrientation()
         // the theme's frame picture, behind the guest screen
         frameView = android.widget.ImageView(this).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP }
         root.addView(frameView, FrameLayout.LayoutParams(-1, -1))
@@ -489,7 +520,8 @@ open class VmActivity : ComponentActivity() {
             val skinPic = skinSize
             val fv = frameView
             // a device skin is a portrait phone with its bar (if any) at the bottom
-            if (skin != null && skinPic != null && fv != null && controlsTurns == 0 && aw <= ah) {
+            val turns = pictureTurns
+            if (skin != null && skinPic != null && fv != null && controlsTurns == 0 && aw <= ah && turns == 0) {
                 val l = app.aemu.core.DeviceSkin.layout(aw, (ah - controlsHeightPx).coerceAtLeast(1), skinPic.first, skinPic.second,
                     skin, vmTheme.skinKeys, shownW, gh)
                 fun place(v: View, b: app.aemu.core.DeviceSkin.Box) {
@@ -522,21 +554,25 @@ open class VmActivity : ComponentActivity() {
             val minW = maxOf((96 * resources.displayMetrics.density).toInt(), area.width / 5)
             val minH = maxOf((96 * resources.displayMetrics.density).toInt(), area.height / 5)
             val frac = userFrac
+            val sideways = turns % 2 != 0
+            // the picture as seen: a quarter turn swaps its sides
             val fit = if (frac != null) DisplayGeometry.place(area, frac, minW, minH)
-                else DisplayGeometry.fit(rw, rh, shownW, gh, controlsHeightPx, controlsTurns, s.hostResolution)
+                else DisplayGeometry.fit(rw, rh, if (sideways) gh else shownW, if (sideways) shownW else gh, controlsHeightPx, controlsTurns, s.hostResolution)
             layPanels(fit.width)
             resizeOverlay?.let { o ->
                 if (o.area != area || o.screen != fit || o.minWidth != minW || o.minHeight != minH) {
                     o.area = area; o.screen = fit; o.minWidth = minW; o.minHeight = minH; o.invalidate()
                 }
             }
-            val w = fit.width
-            val h = fit.height
+            // turned a quarter, the view keeps the machine's own shape around the same middle
+            val w = if (sideways) fit.height else fit.width
+            val h = if (sideways) fit.width else fit.height
             val lp = box.layoutParams as FrameLayout.LayoutParams
-            val left = fit.left
-            val top = fit.top
-            if (guestTopPx != top) guestTopPx = top
-            box.rotation = 0f
+            val left = fit.left + (fit.width - w) / 2
+            val top = fit.top + (fit.height - h) / 2
+            if (guestTopPx != fit.top) guestTopPx = fit.top
+            box.rotation = -turns * 90f
+            padArea = android.graphics.Rect(fit.left, fit.top, fit.left + fit.width, fit.top + fit.height)
             if (lp.width != w || lp.height != h || lp.topMargin != top || lp.leftMargin != left) {
                 lp.width = w; lp.height = h
                 lp.gravity = Gravity.LEFT or Gravity.TOP
@@ -547,7 +583,10 @@ open class VmActivity : ComponentActivity() {
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateGuestLayout?.invoke() }
         // the gamepad lies on the machine's screen, never under the navigation bar
         box.addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ ->
-            val now = android.graphics.Rect(l, t, r, b)
+            // as seen: a quarter turn swaps the sides around the middle
+            val now = if (Math.floorMod(Math.round(v.rotation / 90f), 2) == 0) android.graphics.Rect(l, t, r, b)
+                else { val cx = (l + r) / 2; val cy = (t + b) / 2; val hw = (b - t) / 2; val hh = (r - l) / 2
+                    android.graphics.Rect(cx - hw, cy - hh, cx + hw, cy + hh) }
             if (padArea != now && v.width > 0) padArea = now
         }
 
@@ -745,6 +784,50 @@ open class VmActivity : ComponentActivity() {
     private var ouyaHat = 0 to 0
 
     // Moon Valley, 2026-11-27: the on-screen controllers as the person arranged them (see core/PadLayout, ui/PadEdit)
+    // Moon Valley, 2026-11-28: the machine's picture turned by quarter turns (Turn picture), kept per machine: a portrait
+    // phone's landscape games come out upright on a tablet. The view is rotated: Android maps touches into it.
+    private val pictureTurnsState by lazy { mutableStateOf(Math.floorMod(getSharedPreferences("picture_turns", MODE_PRIVATE).getInt(vm.img.id, 0), 4)) }
+    private var pictureTurns: Int
+        get() = pictureTurnsState.value
+        set(v) {
+            val t = Math.floorMod(v, 4)
+            pictureTurnsState.value = t
+            getSharedPreferences("picture_turns", MODE_PRIVATE).edit().apply { if (t == 0) remove(vm.img.id) else putInt(vm.img.id, t) }.apply()
+            applySurfaceKind()
+            applyOrientation()
+            updateGuestLayout?.invoke()
+        }
+
+    /** A SurfaceView's picture does not turn with its parent (it is stretched into the turned box instead): a turned
+     *  picture from the GPU goes through a TextureView, which turns like any view. */
+    private lateinit var textureView: android.view.TextureView
+    private var textureSurface: android.view.Surface? = null
+    private var gpuScreen = false
+    private var textureActive = false
+    private fun applySurfaceKind() {
+        if (!::textureView.isInitialized) return
+        val tex = gpuScreen && pictureTurns != 0
+        if (tex == textureActive) return
+        textureActive = tex
+        surfaceView.visibility = if (gpuScreen && !tex) View.VISIBLE else View.GONE
+        textureView.visibility = if (tex) View.VISIBLE else View.GONE
+        if (tex) textureSurface?.let { useSurface(it) }
+    }
+    private fun useSurface(s: android.view.Surface?) { VmHost.panelSurface = s; if (!VmHost.vrOn) vm.surface = s }
+
+    /** On a phone-sized screen the window is held in the phone's own orientation; a quarter-turned picture asks for the other one. */
+    private var naturalLandscape = false
+    private fun applyOrientation() {
+        if (overlayVariant) return
+        requestedOrientation = if (tablet) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            else if (naturalLandscape != (pictureTurns % 2 != 0)) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
+
+    /** The frame of the turnable picture, at the view's size (null when it is not in use). */
+    private fun textureFrame(): android.graphics.Bitmap? =
+        if (textureActive && textureView.isAvailable) runCatching { textureView.bitmap }.getOrNull() else null
+
     private val xperiaLayout by lazy { PadEditState(app.aemu.core.PadLayout.load(this, vm.img.id, "xperia")) { app.aemu.core.PadLayout.save(this, vm.img.id, "xperia", it) } }
     private val ouyaLayout by lazy { PadEditState(app.aemu.core.PadLayout.load(this, vm.img.id, "ouya")) { app.aemu.core.PadLayout.save(this, vm.img.id, "ouya", it) } }
 
@@ -1126,6 +1209,15 @@ open class VmActivity : ComponentActivity() {
         val g = guest
         val vmId = vm.img.id
         val fmt = if (vm.recoveryMode) vm.recoveryFormat else g.format
+        // a turned picture: the TextureView's frame
+        textureFrame()?.let { bmp ->
+            thread {
+                val saved = runCatching { app.aemu.core.Screenshot.takeBitmap(this, vmId, bmp, g.w, g.h) }.getOrNull()
+                bmp.recycle()
+                toast(if (saved != null) getString(R.string.m_screenshot_saved, saved) else getString(R.string.m_failed))
+            }
+            return
+        }
         // in-app GPU bridge: the guest never writes fb0, the frame only exists on the SurfaceView
         if (g.passthrough && surfaceView.width > 0 && surfaceView.height > 0 && surfaceView.holder.surface.isValid) {
             val one = dualOn && dualOnePanel   // (a two-screen phone with one panel in use: that panel)
@@ -1161,6 +1253,15 @@ open class VmActivity : ComponentActivity() {
         if (!g.passthrough) {
             val fmt = if (vm.recoveryMode) vm.recoveryFormat else g.format
             return runCatching { app.aemu.core.Screenshot.readFrame(g.fb, g.w, g.h, fmt, g.pages, g.shownPage, px) }.getOrDefault(false)
+        }
+        if (textureActive) {
+            val task = java.util.concurrent.FutureTask { textureFrame() }
+            runOnUiThread(task)
+            val bmp = runCatching { task.get(500, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrNull() ?: return false
+            val o = android.graphics.Bitmap.createBitmap(g.w, g.h, android.graphics.Bitmap.Config.ARGB_8888)
+            android.graphics.Canvas(o).drawBitmap(bmp, null, android.graphics.Rect(0, 0, g.w, g.h), null)
+            o.getPixels(px, 0, g.w, 0, 0, g.w, g.h); o.recycle(); bmp.recycle()
+            return true
         }
         val sw = surfaceView.width
         val sh = surfaceView.height
@@ -1786,7 +1887,7 @@ open class VmActivity : ComponentActivity() {
                 Box(if (area == null) Modifier.fillMaxSize() else Modifier.offset { IntOffset(area.left, area.top) }
                         .size(with(d) { area.width().toDp() }, with(d) { area.height().toDp() })) {
                     androidx.compose.runtime.CompositionLocalProvider(LocalPadEdit provides xperiaLayout) {
-                        GamepadOverlay(turned = guest.h >= guest.w, onButton = { b, down -> vm.input.padButton(b, down) },
+                        GamepadOverlay(turned = (guest.h >= guest.w) != (pictureTurns % 2 != 0), onButton = { b, down -> vm.input.padButton(b, down) },
                             onTouchpad = { vm.input.padTouch(PAD_FROM_SCREEN, it) })
                     }
                 }
@@ -1878,6 +1979,9 @@ open class VmActivity : ComponentActivity() {
                     if (!vm.settings.motionSensors) DropdownMenuItem(text = { Text(stringResource(R.string.m_rotate_screen)) }, leadingIcon = { Icon(Icons.Rounded.ScreenRotation, null) },
                         enabled = running && vm.img.api in 9..25 && !vm.img.sensorsOff && !vm.recoveryMode && !vm.nativeUi,
                         onClick = { menu = false; rotateScreen() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.turn_picture)) },
+                        leadingIcon = { Icon(Icons.Rounded.RotateLeft, null) },
+                        enabled = skinLayout == null || pictureTurns != 0, onClick = { pictureTurns += 1 })
                     DropdownMenuItem(text = { Text(stringResource(if (resizeMode) R.string.m_resize_done else R.string.m_resize_screen)) },
                         leadingIcon = { Icon(Icons.Rounded.AspectRatio, null) },
                         enabled = skinLayout == null, onClick = { menu = false; applyResizeMode(!resizeMode) })

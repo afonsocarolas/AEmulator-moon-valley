@@ -74,6 +74,9 @@ containers from the vold stand-in (`core/AsecStore.kt`, `core/Stubs.kt`, `core/G
 32-bit GL shim hands on no more configs than it was given room for, all of them ones eglGetConfigs lists (native games
 on 2.3 had a black screen: `native/glsplit/split.c`, `native/glsplit/gen.py`, `assets/engines/kk/libGLES_split.so`).
 
+2026-11-28: Turn picture turns the machine's screen a quarter at a time, kept per machine, with touch and the gamepad
+turning with it (`ui/VmActivity.kt`, `res/values/strings_moon.xml`).
+
 ---
 
 # AEmulator Plus modification notice
