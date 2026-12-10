@@ -221,3 +221,5 @@ publishing notices or hashes does not remedy missing required source.
   their own over the whole screen (`ui/TabDialogActivity.kt`, `Theme.AEmulator.TabDialog`) instead of a dialog of one half,
   which the other half covered. The close button of a tab of two machines now asks to split it back into two tabs (nothing is
   closed), and the dialog goes away by itself when its tab changes.
+
+2026-12-10: Moon Valley's journey, behind the full-moon easter egg (`ui/MoonValley.kt`, `res/values/strings_moon.xml`).

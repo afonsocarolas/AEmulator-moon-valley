@@ -103,4 +103,18 @@
     <string name="padedit_done">Done</string>
     <!-- Added 2026-11-28: the machine's picture turned a quarter at a time -->
     <string name="turn_picture">Turn picture</string>
+    <!-- Added 2026-12-10: Moon Valley's journey, behind the full-moon easter egg -->
+    <string name="moon_journey_open">Moon Valley\'s journey</string>
+    <string name="moon_journey_title">What Moon Valley learned</string>
+    <string-array name="moon_journey">
+        <item>The Xperia Play got its gamepad and touchpads</item>
+        <item>FIFA 10 reached its menu</item>
+        <item>FIFA 12 kicked off</item>
+        <item>Minecraft found its title screen</item>
+        <item>The OUYA woke up, controller and all</item>
+        <item>The Galaxy Note got its S Pen</item>
+        <item>Controls you can arrange yourself</item>
+        <item>A picture that turns for tablets</item>
+        <item>Made one fix at a time. Thank you. 🌙</item>
+    </string-array>
 </resources>
