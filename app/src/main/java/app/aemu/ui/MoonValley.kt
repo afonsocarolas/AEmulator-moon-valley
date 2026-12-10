@@ -447,16 +447,11 @@ fun MoonValleyEgg(onDismiss: () -> Unit) {
             }
         }
         val moonColor = if (realFull) MoonGold else MoonLight
-        // 2026-12-10: Moon Valley's journey, the things it learned to do, lit one by one like stars
-        var journey by remember { mutableStateOf(false) }
         // 2026-12-10: Breathe with the moon: it slowly grows (breathe in, 4 s) and shrinks (breathe out, 4 s)
         var relax by remember { mutableStateOf(false) }
         val cycle by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(8000, easing = LinearEasing)), label = "breath")
         val inhale = cycle < 0.5f
         val breath = FastOutSlowInEasing.transform(if (inhale) cycle * 2f else 2f - cycle * 2f)
-        val steps = stringArrayResource(R.array.moon_journey)
-        var shown by remember { mutableStateOf(0) }
-        LaunchedEffect(journey) { if (journey) { shown = 0; while (shown < steps.size) { delay(650); shown++ } } }
 
         Box(
             Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF03040C), Color(0xFF0E1433), Color(0xFF1E2556)))),
@@ -499,20 +494,6 @@ fun MoonValleyEgg(onDismiss: () -> Unit) {
                     FilledTonalButton(onClick = onDismiss) { Text(stringResource(R.string.moon_egg_close)) }
                     return@Column
                 }
-                if (journey) {
-                    Text(stringResource(R.string.moon_journey_title), style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold, color = MoonGold, textAlign = TextAlign.Center)
-                    steps.forEachIndexed { i, step ->
-                        val a by animateFloatAsState(if (i < shown) 1f else 0f, tween(900), label = "step$i")
-                        val last = i == steps.lastIndex
-                        Text(if (last) step else "\u2605  $step", style = if (last) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
-                            fontWeight = if (last) FontWeight.Bold else FontWeight.Normal,
-                            color = (if (last) MoonGold else MoonLight).copy(alpha = a), textAlign = TextAlign.Center)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    FilledTonalButton(onClick = onDismiss) { Text(stringResource(R.string.moon_egg_close)) }
-                    return@Column
-                }
                 Text(stringResource(if (realFull) R.string.moon_egg_full_title else R.string.moon_egg_title),
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold, color = moonColor, textAlign = TextAlign.Center)
@@ -521,7 +502,6 @@ fun MoonValleyEgg(onDismiss: () -> Unit) {
                 if (realFull) Text(stringResource(R.string.moon_full_seen, seen), style = MaterialTheme.typography.bodyMedium,
                     color = MoonGold.copy(alpha = 0.9f), textAlign = TextAlign.Center)
                 Spacer(Modifier.height(8.dp))
-                TextButton(onClick = { journey = true }) { Text(stringResource(R.string.moon_journey_open), color = MoonGold) }
                 TextButton(onClick = { relax = true }) { Text(stringResource(R.string.moon_relax_open), color = MoonLight) }
                 FilledTonalButton(onClick = onDismiss) { Text(stringResource(R.string.moon_egg_close)) }
             }
