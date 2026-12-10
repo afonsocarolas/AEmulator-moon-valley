@@ -10,9 +10,6 @@
 
 </div>
 
-> [!NOTE]
-> **This project is no longer updated.** The last version is 0.0.0.3.56. Thanks to everyone who tried it. 🌙
-
 ---
 
 AEmulator Moon Valley boots a real Android 1.0–17 system image straight from a firmware file you already have. It translates the old ARM code with a patched QEMU, emulates the kernel’s binder, draws with your phone’s GPU and plays sound through Android’s audio stack — everything runs inside a normal app. This project was made almost entirely with Claude Sonnet 5.5 (and the original emulator with Opus 5.5).
