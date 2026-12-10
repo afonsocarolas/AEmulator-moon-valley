@@ -117,4 +117,9 @@
         <item>A picture that turns for tablets</item>
         <item>Made one fix at a time. Thank you. 🌙</item>
     </string-array>
+    <!-- Added 2026-12-10: breathing with the moon -->
+    <string name="moon_relax_open">Breathe with the moon</string>
+    <string name="moon_relax_in">Breathe in…</string>
+    <string name="moon_relax_out">Breathe out…</string>
+    <string name="moon_relax_hint">Follow the moon. There is no rush.</string>
 </resources>

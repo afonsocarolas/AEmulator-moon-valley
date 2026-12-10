@@ -222,4 +222,4 @@ publishing notices or hashes does not remedy missing required source.
   which the other half covered. The close button of a tab of two machines now asks to split it back into two tabs (nothing is
   closed), and the dialog goes away by itself when its tab changes.
 
-2026-12-10: Moon Valley's journey, behind the full-moon easter egg (`ui/MoonValley.kt`, `res/values/strings_moon.xml`).
+2026-12-10: Moon Valley's journey, behind the full-moon easter egg (`ui/MoonValley.kt`, `res/values/strings_moon.xml`). Breathe with the moon: the moon grows and shrinks to guide slow breathing (same files).
